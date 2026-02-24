@@ -30,20 +30,23 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, document);
 
-  // Permitir múltiples orígenes para desarrollo
+  // Permitir múltiples orígenes para desarrollo y producción
   const allowedOrigins = [
-    'http://localhost:3000', // Frontend web
-    'http://localhost:3001', // Backoffice
+    'http://localhost:3000', // Frontend web (desarrollo)
+    'http://localhost:3001', // Backoffice (desarrollo)
     'http://192.168.0.2:3000',
     'http://192.168.0.2:3001',
     'http://127.0.0.1:3000',
     'http://127.0.0.1:3001',
+    // URLs de producción Vercel
+    'https://gemsky-front-web.vercel.app',
+    'https://gemsky-front-backoffice.vercel.app',
   ];
   
   // Agregar orígenes adicionales desde variables de entorno
   const corsOrigin = process.env.CORS_ORIGIN;
   if (corsOrigin) {
-    const origins = corsOrigin.split(',').map(o => o.trim());
+    const origins = corsOrigin.split(',').map(o => o.trim()).filter(o => o);
     allowedOrigins.push(...origins);
   }
   
@@ -53,14 +56,28 @@ async function bootstrap() {
     origin: (origin, callback) => {
       // En desarrollo, permitir requests sin origin
       if (!origin) {
-        console.log('⚠️ Request without origin - allowing in development');
-        callback(null, true);
+        if (process.env.NODE_ENV === 'development') {
+          console.log('⚠️ Request without origin - allowing in development');
+          callback(null, true);
+        } else {
+          callback(new Error('Origin required in production'));
+        }
         return;
       }
       
+      // Normalizar el origen (remover barra final)
       const normalizedOrigin = origin.replace(/\/$/, '');
       
-      if (allowedOrigins.includes(origin) || allowedOrigins.includes(normalizedOrigin)) {
+      // Verificar si el origen está permitido
+      const isAllowed = allowedOrigins.some(allowed => {
+        const normalizedAllowed = allowed.replace(/\/$/, '');
+        return origin === allowed || 
+               origin === normalizedAllowed || 
+               normalizedOrigin === allowed || 
+               normalizedOrigin === normalizedAllowed;
+      });
+      
+      if (isAllowed) {
         callback(null, true);
       } else {
         console.warn(`🚫 CORS blocked origin: ${origin}`);
@@ -70,8 +87,10 @@ async function bootstrap() {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With'],
     exposedHeaders: ['Set-Cookie'],
+    preflightContinue: false,
+    optionsSuccessStatus: 204,
   });
 
   const port = process.env.PORT || 3004;
